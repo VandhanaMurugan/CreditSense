@@ -1,0 +1,73 @@
+{
+  "step": "p2_step20_expert_rule_audit",
+  "pass_marks": {
+    "E1_min_share": 0.95,
+    "E2_share": 1.0,
+    "E3_min_share": 0.8,
+    "E4_max_share": 0.02
+  },
+  "policy": {
+    "r": 5.0,
+    "c": 0.2,
+    "rho": 0.2,
+    "alpha": 0.1
+  },
+  "E1_direction_rules": {
+    "one more 30-59 day late payment": {
+      "share_pd_not_lower": 0.995,
+      "median_pd_change_pp": 3.15,
+      "met": true
+    },
+    "one more 60-89 day late payment": {
+      "share_pd_not_lower": 0.999,
+      "median_pd_change_pp": 8.114,
+      "met": true
+    },
+    "one more 90+ day late payment": {
+      "share_pd_not_lower": 0.999,
+      "median_pd_change_pp": 14.749,
+      "met": true
+    },
+    "utilisation +0.30": {
+      "share_pd_not_lower": 0.991,
+      "median_pd_change_pp": 1.735,
+      "met": true
+    }
+  },
+  "E2_age_not_a_reason": {
+    "n_adverse_checked": 500,
+    "age_cited": 0,
+    "share_never_cited": 1.0,
+    "met": true
+  },
+  "E3_delinquent_declines_explained": {
+    "n_declined_with_late_payment": 172,
+    "share_top_reason_delinquency": 0.7733,
+    "met": false
+  },
+  "E4_knockout_90plus": {
+    "n_auto_approved": 21113,
+    "share_with_90plus_late": 0.0,
+    "met": true
+  },
+  "verdict": {
+    "E1": true,
+    "E2": true,
+    "E3": false,
+    "E4": true
+  },
+  "review_pack": {
+    "cases": 40,
+    "by_model_decision": {
+      "approve": 14,
+      "refer": 13,
+      "decline": 13
+    },
+    "blind_file": "phase2/expert_review/review_cases_blind.csv",
+    "key_file": "phase2/expert_review/review_key_do_not_share.csv",
+    "labels_collected": 0,
+    "note": "No expert labels exist yet; none are invented. Score with score_review.py once filled."
+  },
+  "model_changed": false,
+  "seconds": 86.3
+}

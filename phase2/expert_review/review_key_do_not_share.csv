@@ -1,0 +1,41 @@
+case_id,model_pd,model_decision,model_top_reason,observed_default
+R01,0.4287,decline,Overall history of late payments,1
+R02,0.0075,approve,Number of open credit lines and loans,0
+R03,0.0807,decline,Overall history of late payments,0
+R04,0.4716,decline,Overall history of late payments,0
+R05,0.0511,refer,High use of revolving credit limits,0
+R06,0.0125,approve,Number of open credit lines and loans,0
+R07,0.0146,approve,,0
+R08,0.0544,refer,Number of real-estate loans or lines,0
+R09,0.0066,approve,,0
+R10,0.0083,approve,Number of real-estate loans or lines,0
+R11,0.3326,decline,High use of revolving credit limits,0
+R12,0.0197,approve,High use of revolving credit limits,0
+R13,0.0118,approve,Number of real-estate loans or lines,0
+R14,0.0578,refer,High use of revolving credit limits,0
+R15,0.155,decline,Overall history of late payments,1
+R16,0.0072,approve,Number of real-estate loans or lines,0
+R17,0.222,decline,High use of revolving credit limits,0
+R18,0.024,refer,High use of revolving credit limits,0
+R19,0.0238,refer,High use of revolving credit limits,0
+R20,0.0564,refer,Overall history of late payments,0
+R21,0.0844,decline,High use of revolving credit limits,0
+R22,0.0367,refer,Overall history of late payments,0
+R23,0.0081,approve,Number of real-estate loans or lines,0
+R24,0.0843,decline,Overall history of late payments,0
+R25,0.3167,decline,Overall history of late payments,0
+R26,0.0225,refer,Number of open credit lines and loans,0
+R27,0.2653,decline,High use of revolving credit limits,0
+R28,0.1001,decline,Overall history of late payments,0
+R29,0.0254,refer,Number of real-estate loans or lines,0
+R30,0.1046,decline,High use of revolving credit limits,1
+R31,0.2756,decline,High use of revolving credit limits,0
+R32,0.0484,refer,High use of revolving credit limits,0
+R33,0.0098,approve,,0
+R34,0.0093,approve,,0
+R35,0.0229,refer,High use of revolving credit limits,0
+R36,0.0119,approve,,0
+R37,0.0409,refer,Overall history of late payments,0
+R38,0.0089,approve,,0
+R39,0.0089,approve,Number of real-estate loans or lines,0
+R40,0.0349,refer,Overall history of late payments,0

@@ -17,6 +17,12 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CANDIDATES = [os.path.join(_ROOT, "artifacts", "creditsense_bundle.joblib"),       # freshly built with `make bundle`
                os.path.join(_ROOT, "models", "creditsense_bundle_v2.0.0.joblib")]    # committed release bundle
 DEFAULT_BUNDLE = next((p for p in _CANDIDATES if os.path.exists(p)), _CANDIDATES[-1])
+# The bundle stores XGBoost as a pickled memory snapshot, which is tied to the platform it was written on (the v2.0.0
+# bundle was built on Linux and its snapshot does not open on Windows). For each released bundle, identified by the SHA-256
+# of its file, models/ holds the same XGBoost model exported in XGBoost's portable format; it is used only if the snapshot fails.
+PORTABLE_XGB = {"c7ec80198aca7727f5c91e7e5e19f98f28f2c8458bd8a8a22a205760988c9716": os.path.join(_ROOT, "models", "creditsense_xgb_v2.0.0.ubj")}
+GMSC_CSV = os.path.join(_ROOT, "data", "GiveMeSomeCredit_dataset.csv")
+AGE_BANDS = [(0, 30, "<30"), (30, 40, "30-39"), (40, 50, "40-49"), (50, 60, "50-59"), (60, 70, "60-69"), (70, 200, "70+")]   # as in phase2/p2_step12
 DISCLAIMER = ("Decision support only. Probabilities are estimated from 2000s-era US bureau-style data (Give Me Some Credit) and "
               "are valid only for applicants who resemble that population. Cost ratios are policy assumptions.")
 
@@ -25,11 +31,49 @@ def _logit(p):
     p = np.clip(p, 1e-6, 1 - 1e-6); return np.log(p / (1 - p))
 
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
+    return h.hexdigest()
+
+
+def load_bundle(path: str) -> dict:
+    """Load a model bundle. If XGBoost cannot read its pickled snapshot on this platform, read the same XGBoost model from
+    the portable export registered for exactly this bundle file. The bundle file itself is never changed, and a bundle with
+    no registered export fails with an explanation instead of loading some other model."""
+    from xgboost.core import Booster, XGBoostError
+    try:
+        return joblib.load(path)
+    except XGBoostError as err:
+        portable = PORTABLE_XGB.get(_sha256(path))
+        if portable is None or not os.path.exists(portable):
+            raise RuntimeError(f"XGBoost could not read the model snapshot inside {path} on this platform ({str(err).strip()[:80]}), "
+                               "and no portable export is registered for this bundle. Rebuild it here with `make bundle`.") from err
+        native = Booster.__setstate__
+
+        def from_portable(self, state):
+            state = dict(state); state.pop("handle", None)
+            self.__dict__.update(state)
+            fresh = Booster(model_file=portable)
+            self.handle, fresh.handle = fresh.handle, None
+
+        Booster.__setstate__ = from_portable
+        try:
+            bundle = joblib.load(path)
+        finally:
+            Booster.__setstate__ = native
+        bundle["xgboost_loaded_from"] = os.path.basename(portable)
+        return bundle
+
+
 class CreditSense:
     def __init__(self, bundle_path: str | None = None):
-        self.b = joblib.load(bundle_path or os.environ.get("CREDITSENSE_BUNDLE", DEFAULT_BUNDLE))
+        self.b = load_bundle(bundle_path or os.environ.get("CREDITSENSE_BUNDLE", DEFAULT_BUNDLE))
         self.A, self.B = self.b["platt"]
         self._explainer = None
+        self._test_age = False          # False = not looked up yet; None = unavailable
 
     # ---------- core
     @property
@@ -105,7 +149,15 @@ class CreditSense:
         if dec == APPROVE:
             return f"Approve: PD {p:.1%} is below both the cost-based approval limit and the guarantee cap ({pol['cap']:.2%})."
         if dec == DECLINE:
-            return f"Decline (analyst confirms): expected cost of approving (r x PD = {pol['r'] * p:.2f}) exceeds that of declining ({1 - p:.2f}), and the case is outside the referral band."
+            approve_cost, decline_cost = pol["r"] * p, 1 - p
+            if approve_cost > decline_cost:
+                return (f"Decline (analyst confirms): expected cost of approving (r x PD = {approve_cost:.2f}) exceeds that of declining "
+                        f"({decline_cost:.2f}), and the case is outside the referral band.")
+            # Cheaper to approve on cost alone, but the guarantee forbids auto-approval above the cap and the analyst budget is spent
+            # on cases with more to gain from a review. Say so: this decline is the price of the guarantee, not a cost judgement.
+            return (f"Decline (analyst confirms): PD {p:.1%} is above the guarantee cap ({pol['cap']:.2%}), so it cannot be approved automatically, "
+                    f"and the analyst budget is already used by cases with more to gain from a review. On cost alone, approving "
+                    f"(r x PD = {approve_cost:.2f}) would be cheaper than declining ({decline_cost:.2f}): this decline is the price of the guarantee.")
         return "Refer to an analyst: the expected cost of any automatic decision exceeds the referral cost, or the guarantee cap blocks auto-approval."
 
     def score_batch(self, df: pd.DataFrame, policy: dict | None = None) -> pd.DataFrame:
@@ -126,7 +178,39 @@ class CreditSense:
                  "Same budget, no guarantee": decide_triage(pt, r, c, np.inf, referral_gain_cut(self.b["p_cal"], r, c, np.inf, pol["rho"])),
                  "Two-way cost threshold": np.where(pt >= 1 / (1 + r), DECLINE, APPROVE)}
         return {"policy": {k: pol[k] for k in ("r", "c", "rho", "alpha", "delta")}, "pd_ranges": pol["pd_ranges"],
-                "n_test": int(len(yt)), "results": {k: evaluate(v, yt, r, c) for k, v in rules.items()}}
+                "n_test": int(len(yt)), "results": {k: evaluate(v, yt, r, c) for k, v in rules.items()},
+                "group_rates": self._group_rates(rules["CreditSense"], yt, r, c)}
+
+    def test_age(self):
+        """Ages of the held-out test applicants, in the order of the bundle's p_test / y_test.
+        The bundle stores scores and outcomes only, so the ages are re-derived from the dataset with the same split as
+        phase2/p2_step13 (drop age = 0, stratified 75/25, random_state 42). Returns None if the dataset is not present
+        or does not line up with the bundle (checked on the outcomes)."""
+        if self._test_age is False:
+            self._test_age = None
+            path = os.environ.get("CREDITSENSE_DATA", GMSC_CSV)
+            if os.path.exists(path):
+                from sklearn.model_selection import train_test_split
+                raw = pd.read_csv(path, index_col=0); raw = raw[raw["age"] > 0]
+                _, test = train_test_split(raw, test_size=0.25, random_state=42, stratify=raw["SeriousDlqin2yrs"])
+                if len(test) == len(self.b["y_test"]) and np.array_equal(test["SeriousDlqin2yrs"].values, np.asarray(self.b["y_test"])):
+                    self._test_age = test["age"].values
+        return self._test_age
+
+    def _group_rates(self, decision, y, r, c) -> dict:
+        """Decision rates of the CreditSense rule by age band on the test set, so a policy owner sees who a policy
+        approves, refers and declines before choosing it. An outcome audit, not a fairness certificate."""
+        age = self.test_age()
+        note = ("Age bands on the held-out test set under the CreditSense rule. The cap on defaulters auto-approved is "
+                "set for the whole population; it is not guaranteed within each band.")
+        if age is None:
+            return {"attribute": "age", "available": False, "groups": {},
+                    "note": "Group rates need data/GiveMeSomeCredit_dataset.csv next to the bundle; it was not found or does not match."}
+        y = np.asarray(y); groups = {}
+        for lo, hi, lab in AGE_BANDS:
+            m = (age >= lo) & (age < hi)
+            groups[lab] = {"n": int(m.sum()), "observed_default_rate": round(float(y[m].mean()), 4), **evaluate(decision[m], y[m], r, c)}
+        return {"attribute": "age", "available": True, "groups": groups, "note": note}
 
     def monitoring(self, df: pd.DataFrame, y: np.ndarray | None = None) -> dict:
         """PSI of the score and each feature against the calibration reference; calibration-in-the-large if labels given."""

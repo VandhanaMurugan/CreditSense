@@ -1,0 +1,12 @@
+.git
+**/__pycache__
+**/node_modules
+ui/dist
+ui/public/repo
+artifacts
+notebooks
+docs
+pipeline
+tests
+data/lendingclub/*.gz
+data/elliptic/*.csv

@@ -67,7 +67,7 @@ function Shell() {
             ))}
           </ul>
         </nav>
-        <p className="num hidden px-4 pt-6 text-sm opacity-70 lg:block">Model v{card.version}, built {card.built}<br />API {API_BASE}</p>
+        <p className="num hidden px-4 pt-6 text-sm opacity-70 lg:block">Model v{card.version}, built {card.built}<br />API {API_BASE || window.location.origin}</p>
       </aside>
       <main id="main" className="mx-auto w-full max-w-[84rem] p-4 md:p-6"><ScreenBoundary key={screen.id}><View /></ScreenBoundary></main>
     </div>

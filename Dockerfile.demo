@@ -1,0 +1,33 @@
+# One-container demo: the React UI and the scoring API on one origin (one link to share).
+#   docker build -f Dockerfile.demo -t creditsense-demo .
+#   docker run -p 7860:7860 creditsense-demo        -> http://localhost:7860  (API docs at /docs)
+# The API-only image is ./Dockerfile. The model is the frozen v2.0.0 bundle in both.
+
+# ---- stage 1: build the UI against the same origin (empty API base URL)
+FROM node:22-slim AS ui
+WORKDIR /src
+COPY ui/package.json ui/package-lock.json ui/
+RUN cd ui && npm ci
+COPY ui/ ui/
+COPY data/demo/ data/demo/
+COPY phase2/outputs/ phase2/outputs/
+COPY results/ results/
+ENV VITE_API_BASE_URL=""
+RUN cd ui && npm run build
+
+# ---- stage 2: the API, serving the built UI
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 CREDITSENSE_UI_DIR=/app/ui
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY creditsense/ creditsense/
+COPY models/creditsense_bundle_v2.0.0.joblib models/creditsense_xgb_v2.0.0.ubj models/
+COPY data/GiveMeSomeCredit_dataset.csv data/
+COPY --from=ui /src/ui/dist/ ui/
+RUN useradd --create-home --uid 1000 app && chown -R app /app
+USER app
+EXPOSE 7860
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','7860'))"
+CMD ["sh", "-c", "uvicorn creditsense.api:app --host 0.0.0.0 --port ${PORT:-7860}"]

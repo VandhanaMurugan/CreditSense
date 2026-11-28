@@ -77,3 +77,12 @@ async def monitoring(file: UploadFile = File(...), label_column: str = "SeriousD
 
 @app.get("/model_card")
 def model_card(): return cs().model_card()
+
+
+# One-link demo: if a built UI is present (CREDITSENSE_UI_DIR, set in Dockerfile.demo), serve it from the same origin.
+# Mounted last, so every API route above takes precedence. Without the folder the service is API-only, as before.
+import os as _os
+_UI = _os.environ.get("CREDITSENSE_UI_DIR")
+if _UI and _os.path.isdir(_UI):
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=_UI, html=True), name="ui")
